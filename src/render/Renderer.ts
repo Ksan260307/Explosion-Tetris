@@ -67,7 +67,7 @@ export class Renderer {
 
     effects.particles.draw(ctx);
 
-    if (game.feverActive && !game.isRewinding) {
+    if (game.bonusTimeActive && !game.isRewinding) {
       ctx.fillStyle = `rgba(180, 50, 255, ${0.08 + 0.05 * Math.sin(now / 120)})`;
       ctx.fillRect(-10, -10, canvas.width + 20, canvas.height + 20);
     }
@@ -165,9 +165,9 @@ export class Renderer {
     const ghostRow = this.game.getGhostRow();
     const color = colorOf(piece.colorIdx);
     if (ghostRow !== null) {
-      this.drawShape(piece.x, ghostRow, piece.shape, color, now, null, GHOST_ALPHA);
+      this.drawShape(piece.x, ghostRow, piece.shape, color, now, null, null, GHOST_ALPHA);
     }
-    this.drawShape(piece.x, piece.y, piece.shape, color, now, piece.bombPos, 1);
+    this.drawShape(piece.x, piece.y, piece.shape, color, now, piece.bombPos, piece.fuseMs, 1);
   }
 
   private drawShape(
@@ -177,6 +177,7 @@ export class Renderer {
     color: string,
     now: number,
     bombPos: BombPos | null,
+    fuseMs: number | null,
     alpha: number,
   ): void {
     for (let r = 0; r < shape.length; r++) {
@@ -187,8 +188,8 @@ export class Renderer {
         const isBomb = bombPos?.r === r && bombPos.c === c;
         this.drawBlock(originX + c, originY + r, color, now, {
           isBomb,
-          // Falling bombs show a full fuse; the real countdown starts on lock.
-          timeLeft: isBomb ? 10_000 : null,
+          // The fuse runs from spawn, so the falling piece shows the real count.
+          timeLeft: isBomb ? fuseMs : null,
           isClearing: false,
           yOffset: 0,
           alpha,
@@ -274,8 +275,8 @@ export class Renderer {
     ctx.fillStyle = `rgba(255, 255, 255, ${this.rng.next() * 0.1})`;
     ctx.fillRect(0, this.rng.next() * canvas.height, canvas.width, this.rng.next() * 30);
     ctx.fillStyle = 'white';
-    ctx.font = '24px "Press Start 2P"';
+    ctx.font = '22px "Press Start 2P"';
     ctx.textAlign = 'center';
-    ctx.fillText('<< E-REV', canvas.width / 2, canvas.height / 2);
+    ctx.fillText('<< REWIND', canvas.width / 2, canvas.height / 2);
   }
 }

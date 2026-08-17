@@ -1,4 +1,4 @@
-import type { Phase, Piece, TetrominoKey } from '../core/types';
+import type { Phase, Piece, QueuedPiece, TetrominoKey } from '../core/types';
 
 /** One frame of fully restorable simulation state. */
 export interface Snapshot {
@@ -7,12 +7,13 @@ export interface Snapshot {
   level: number;
   lines: number;
   combo: number;
-  dangerCount: number;
-  totalExplodedBombs: number;
-  feverTimer: number;
-  justDisarmChain: number;
-  pendingJustDisarms: number;
+  explosions: number;
+  linesTowardForgiveness: number;
+  bonusTimer: number;
+  defuseChain: number;
+  pendingDefuses: number;
   pendingGarbage: number;
+  garbageGapCol: number;
   isGameOver: boolean;
   isPlaying: boolean;
   isPaused: boolean;
@@ -21,9 +22,9 @@ export interface Snapshot {
   lockTimer: number;
   clearAnimTimer: number;
   linesToClear: number[];
-  nextPieceKey: TetrominoKey | null;
-  nextPieceBomb: boolean;
-  holdPieceKey: TetrominoKey | null;
+  nextQueue: QueuedPiece[];
+  bag: TetrominoKey[];
+  heldPiece: QueuedPiece | null;
   canHold: boolean;
   currentPiece: Piece | null;
 }

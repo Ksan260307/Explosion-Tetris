@@ -1,4 +1,4 @@
-/** Shared domain types for the UCD-F simulation core. */
+/** Shared domain types for the game core. */
 
 export type TetrominoKey = 'I' | 'J' | 'L' | 'O' | 'S' | 'T' | 'Z';
 
@@ -19,6 +19,19 @@ export interface Piece {
   x: number;
   y: number;
   bombPos: BombPos | null;
+  /**
+   * Remaining fuse in ms for an armed piece, or null when unarmed. The fuse
+   * runs from the moment the piece spawns — while it falls and while it sits
+   * in hold — so stashing a bomb buys position, never time.
+   */
+  fuseMs: number | null;
+}
+
+/** A piece waiting in the queue, before it is given a shape and position. */
+export interface QueuedPiece {
+  key: TetrominoKey;
+  /** Fuse the piece will spawn with, or null if it is not a bomb. */
+  fuseMs: number | null;
 }
 
 /** The decoded form of one bit-packed board cell. */

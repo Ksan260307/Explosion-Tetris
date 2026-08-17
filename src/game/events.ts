@@ -16,7 +16,7 @@ export type SoundName =
   | 'clear'
   | 'rewind';
 
-export type BannerVariant = 'combo' | 'fever' | 'feverEnd' | 'mega' | 'danger';
+export type BannerVariant = 'combo' | 'bonus' | 'bonusEnd' | 'allClear' | 'explosion';
 
 export type GameEvent =
   /* Audio */
@@ -27,13 +27,13 @@ export type GameEvent =
   | { type: 'gameOver'; reason: string; score: number }
   | { type: 'pauseChanged'; paused: boolean }
   | { type: 'rewindChanged'; rewinding: boolean }
-  /** Score, level, hold, danger or fever changed — the HUD should re-read state. */
+  /** Score, level, hold, bomb rate or bonus time changed — the HUD should re-read state. */
   | { type: 'hudDirty' }
   | { type: 'highScore'; value: number }
 
   /* Presentation intents, in board coordinates */
   | { type: 'banner'; text: string; variant: BannerVariant; durationMs: number }
-  | { type: 'megaBonus'; amount: number }
+  | { type: 'allClearBonus'; amount: number }
   | { type: 'burst'; col: number; row: number; colorIdx: number; count: number }
   | { type: 'floatingText'; col: number; row: number; text: string; color: string }
   | { type: 'clearParticles' }

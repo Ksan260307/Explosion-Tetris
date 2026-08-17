@@ -14,7 +14,7 @@ export interface SettingsPanelDeps {
 }
 
 /**
- * The UCD-F PARAMS modal.
+ * The settings modal.
  *
  * Mutates the live settings object in place and notifies the app, so changes
  * to volume, difficulty or lock delay take effect on the next frame.

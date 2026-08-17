@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { COLS } from '../src/core/constants';
 import { FP_ONE, floatToFp, fpToFloat, mulFp } from '../src/core/fixedPoint';
 import { Xorshift32 } from '../src/core/rng';
+import { PieceBag } from '../src/core/pieceBag';
 import {
   DIFFICULTY_PRESETS,
   RULES,
   SCORE,
+  baseLineScore,
+  comboMultiplier,
+  garbageRowsForExplosion,
   getBombChance,
   getBombFuseMs,
-  getDangerStage,
   getDropInterval,
   levelForLines,
   lineClearScore,
@@ -115,7 +118,7 @@ describe('tetromino geometry', () => {
   it('keeps the bomb on a filled cell through a rotation', () => {
     for (const key of TETROMINO_KEYS) {
       const rng = new Xorshift32(11);
-      const piece = createPiece(key, rng, true);
+      const piece = createPiece(key, rng, 10_000);
       let shape = piece.shape;
       let bomb = piece.bombPos!;
       // Four rotations must keep landing on a filled cell, and return home.
@@ -132,14 +135,14 @@ describe('tetromino geometry', () => {
     const rng = new Xorshift32(31);
     for (let i = 0; i < 200; i++) {
       const key = rng.pick(TETROMINO_KEYS);
-      const piece = createPiece(key, rng, true);
+      const piece = createPiece(key, rng, 10_000);
       expect(piece.bombPos).not.toBeNull();
       expect(piece.shape[piece.bombPos!.r]?.[piece.bombPos!.c]).toBe(1);
     }
   });
 
   it('leaves unarmed pieces without a bomb', () => {
-    const piece = createPiece('T', new Xorshift32(1), false);
+    const piece = createPiece('T', new Xorshift32(1), null);
     expect(piece.bombPos).toBeNull();
   });
 
@@ -153,7 +156,7 @@ describe('tetromino geometry', () => {
   });
 
   it('clones pieces without sharing shape rows', () => {
-    const piece = createPiece('L', new Xorshift32(1), true);
+    const piece = createPiece('L', new Xorshift32(1), 10_000);
     const copy = clonePiece(piece);
     copy.shape[0]![0] = 9;
     copy.bombPos!.r = 99;
@@ -170,18 +173,18 @@ describe('tetromino geometry', () => {
 });
 
 describe('progression rules', () => {
-  it('levels up every five lines', () => {
+  it('levels up on the configured line interval', () => {
     expect(levelForLines(0)).toBe(1);
-    expect(levelForLines(4)).toBe(1);
-    expect(levelForLines(5)).toBe(2);
-    expect(levelForLines(12)).toBe(3);
+    expect(levelForLines(RULES.linesPerLevel - 1)).toBe(1);
+    expect(levelForLines(RULES.linesPerLevel)).toBe(2);
+    expect(levelForLines(RULES.linesPerLevel * 2)).toBe(3);
   });
 
-  it('advances a danger phase every two fatigue points', () => {
-    expect(getDangerStage(0)).toBe(0);
-    expect(getDangerStage(1)).toBe(0);
-    expect(getDangerStage(2)).toBe(1);
-    expect(getDangerStage(5)).toBe(2);
+  it('scales garbage with the number of past explosions', () => {
+    expect(garbageRowsForExplosion(0)).toBe(RULES.baseGarbageRowsPerExplosion);
+    expect(garbageRowsForExplosion(RULES.explosionsPerExtraGarbage)).toBe(
+      RULES.baseGarbageRowsPerExplosion + 1,
+    );
   });
 
   it('raises the bomb chance with level and past explosions', () => {
@@ -210,20 +213,100 @@ describe('progression rules', () => {
     expect(getDropInterval(99, 99, 'chaos', false)).toBeGreaterThanOrEqual(RULES.minDropInterval);
   });
 
-  it('slows the drop during time dilation', () => {
+  it('speeds the drop up during bonus time rather than slowing it', () => {
     const base = getDropInterval(3, 0, 'normal', false);
-    expect(getDropInterval(3, 0, 'normal', true)).toBeCloseTo(base * RULES.feverDropMultiplier, 5);
+    const bonus = getDropInterval(3, 0, 'normal', true);
+    expect(bonus).toBeCloseTo(base * RULES.bonusDropMultiplier, 5);
+    expect(bonus).toBeLessThan(base);
+  });
+
+  it('never lets the bomb rate spiral out of reach', () => {
+    // Four explosions used to mean a 60% spawn rate with a halved fuse.
+    expect(getBombChance(1, 4, 'normal')).toBeLessThan(RULES.shortFuseThreshold);
+    expect(getBombFuseMs(1, 4, 'normal')).toBe(RULES.normalFuseMs);
   });
 
   it('exposes a preset for every difficulty', () => {
     expect(Object.keys(DIFFICULTY_PRESETS)).toEqual(['easy', 'normal', 'hard', 'chaos']);
   });
 
-  it('scores lines with combo and fever multipliers', () => {
+  it('rewards clearing more rows at once', () => {
+    expect(baseLineScore(1)).toBe(100);
+    expect(baseLineScore(2)).toBe(300);
+    expect(baseLineScore(3)).toBe(500);
+    expect(baseLineScore(4)).toBe(800);
+    // Four singles must be worth strictly less than one quadruple.
+    expect(baseLineScore(1) * 4).toBeLessThan(baseLineScore(4));
+    expect(baseLineScore(0)).toBe(0);
+    expect(baseLineScore(6)).toBe(800 + 2 * SCORE.extraLine);
+  });
+
+  it('grows the score with the combo chain and caps the multiplier', () => {
+    expect(comboMultiplier(0)).toBe(1);
+    expect(comboMultiplier(1)).toBe(1);
+    expect(comboMultiplier(2)).toBeCloseTo(1.1, 5);
+    expect(comboMultiplier(50)).toBeCloseTo(1 + SCORE.maxComboSteps * SCORE.comboStep, 5);
+  });
+
+  it('applies combo and bonus-time multipliers to line scores', () => {
     expect(lineClearScore(1, 1, false)).toBe(100);
-    expect(lineClearScore(4, 1, false)).toBe(400);
-    expect(lineClearScore(1, 3, false)).toBe(100 + 2 * SCORE.perCombo);
-    expect(lineClearScore(2, 1, true)).toBe(2 * SCORE.perLine * RULES.feverScoreMultiplier);
+    expect(lineClearScore(1, 3, false)).toBe(Math.floor(100 * 1.2));
+    expect(lineClearScore(2, 1, true)).toBe(300 * RULES.bonusScoreMultiplier);
+  });
+});
+
+describe('PieceBag', () => {
+  it('deals each of the seven pieces once per bag', () => {
+    const bag = new PieceBag(new Xorshift32(5));
+    const drawn = Array.from({ length: 7 }, () => bag.next());
+    expect(new Set(drawn).size).toBe(7);
+    expect([...drawn].sort()).toEqual([...TETROMINO_KEYS].sort());
+  });
+
+  it('bounds the drought between two copies of a piece', () => {
+    const bag = new PieceBag(new Xorshift32(99));
+    const draws = Array.from({ length: 700 }, () => bag.next());
+    let worstGap = 0;
+    const lastSeen = new Map<string, number>();
+    draws.forEach((key, i) => {
+      const previous = lastSeen.get(key);
+      if (previous !== undefined) worstGap = Math.max(worstGap, i - previous);
+      lastSeen.set(key, i);
+    });
+    // Worst case is first-of-one-bag to last-of-the-next: 12 pieces in
+    // between, so the draw indices are at most 13 apart.
+    expect(worstGap).toBeLessThanOrEqual(13);
+  });
+
+  it('produces every piece with roughly equal frequency', () => {
+    const bag = new PieceBag(new Xorshift32(1234));
+    const counts = new Map<string, number>();
+    for (let i = 0; i < 7000; i++) {
+      const key = bag.next();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    for (const key of TETROMINO_KEYS) {
+      expect(counts.get(key)).toBe(1000);
+    }
+  });
+
+  it('restores its remaining contents from a snapshot', () => {
+    const bag = new PieceBag(new Xorshift32(8));
+    bag.next();
+    bag.next();
+    const saved = bag.snapshot();
+    const expected = [bag.next(), bag.next(), bag.next()];
+
+    bag.restore(saved);
+    expect([bag.next(), bag.next(), bag.next()]).toEqual(expected);
+  });
+
+  it('starts a fresh bag after a reset', () => {
+    const bag = new PieceBag(new Xorshift32(2));
+    bag.next();
+    bag.reset();
+    const drawn = Array.from({ length: 7 }, () => bag.next());
+    expect(new Set(drawn).size).toBe(7);
   });
 });
 

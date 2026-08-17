@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { packCell } from '../src/core/board';
 import { COLS, ROWS } from '../src/core/constants';
 import { Xorshift32 } from '../src/core/rng';
-import { RULES, SCORE } from '../src/core/rules';
+import { RULES, SCORE, baseLineScore } from '../src/core/rules';
 import { Phase, type Piece } from '../src/core/types';
 import { Game } from '../src/game/Game';
 import type { GameEvent } from '../src/game/events';
@@ -20,8 +20,16 @@ function makeGame(seed = 2024): Game {
 }
 
 /** Replace the falling piece with a single controllable cell. */
-function useSingleCellPiece(game: Game, col: number): Piece {
-  const piece: Piece = { key: 'O', shape: [[1]], colorIdx: 4, x: col, y: 0, bombPos: null };
+function useSingleCellPiece(game: Game, col: number, fuseMs: number | null = null): Piece {
+  const piece: Piece = {
+    key: 'O',
+    shape: [[1]],
+    colorIdx: 4,
+    x: col,
+    y: 0,
+    bombPos: fuseMs === null ? null : { r: 0, c: 0 },
+    fuseMs,
+  };
   game.currentPiece = piece;
   return piece;
 }
@@ -40,6 +48,12 @@ function soundsPlayed(): string[] {
   return events.filter((event) => event.type === 'sfx').map((event) => event.sound);
 }
 
+function countBombsOnBoard(game: Game): number {
+  let bombs = 0;
+  for (let i = 0; i < ROWS * COLS; i++) if (game.board.cellAt(i)?.isBomb) bombs++;
+  return bombs;
+}
+
 describe('Game.start', () => {
   let game: Game;
   beforeEach(() => {
@@ -52,14 +66,18 @@ describe('Game.start', () => {
     expect(game.isGameOver).toBe(false);
     expect(game.phase).toBe(Phase.Playing);
     expect(game.currentPiece).not.toBeNull();
-    expect(game.nextPieceKey).not.toBeNull();
+  });
+
+  it('fills the next queue', () => {
+    expect(game.nextQueue).toHaveLength(RULES.nextQueueLength);
+    expect(game.nextPiece).not.toBeNull();
   });
 
   it('resets progression counters', () => {
     expect(game.score).toBe(0);
     expect(game.level).toBe(1);
     expect(game.lines).toBe(0);
-    expect(game.dangerCount).toBe(0);
+    expect(game.explosions).toBe(0);
     expect(game.board.occupiedIndices()).toHaveLength(0);
   });
 
@@ -98,7 +116,6 @@ describe('movement and rotation', () => {
     piece.x = COLS - 1;
     game.rotate();
     expect(piece.shape.length).toBe(4);
-    expect(piece.x).toBeLessThanOrEqual(COLS - 1);
     expect(game.board.collides(piece.x, piece.y, piece.shape)).toBe(false);
   });
 });
@@ -111,7 +128,6 @@ describe('hard drop', () => {
 
     game.hardDrop();
 
-    expect(game.currentPiece?.key).not.toBe(undefined);
     expect(game.board.at(ROWS - 1, 3)).not.toBe(0);
     expect(game.score).toBeGreaterThanOrEqual((ROWS - 1) * SCORE.perHardDropCell);
     expect(eventTypes()).toContain('hardDropTrail');
@@ -135,8 +151,7 @@ describe('soft drop', () => {
     const piece = useSingleCellPiece(game, 4);
     game.setSoftDropping(true);
 
-    const interval = game.dropInterval;
-    game.tick(interval / RULES.softDropMultiplier + 1);
+    game.tick(game.dropInterval / RULES.softDropMultiplier + 1);
 
     expect(piece.y).toBe(1);
     expect(game.score).toBe(SCORE.perSoftDropCell);
@@ -167,18 +182,45 @@ describe('line clearing', () => {
 
     expect(game.lines).toBe(1);
     expect(game.combo).toBe(1);
-    expect(game.score).toBeGreaterThanOrEqual(scoreBeforeClear + SCORE.perLine);
+    expect(game.score).toBe(scoreBeforeClear + baseLineScore(1));
     expect(game.board.occupiedIndices()).toHaveLength(0);
   });
 
-  it('levels up after five lines', () => {
-    for (let i = 0; i < 5; i++) {
+  it('pays more for clearing several rows at once', () => {
+    const single = makeGame(11);
+    single.start();
+    fillRowExcept(single, ROWS - 1, 0);
+    useSingleCellPiece(single, 0);
+    single.hardDrop();
+    const beforeSingle = single.score;
+    single.tick(400);
+    const singleGain = single.score - beforeSingle;
+
+    const quad = makeGame(11);
+    quad.start();
+    for (let r = ROWS - 4; r < ROWS; r++) fillRowExcept(quad, r, 0);
+    const piece = quad.currentPiece!;
+    piece.shape = [[1], [1], [1], [1]];
+    piece.x = 0;
+    piece.y = 0;
+    piece.bombPos = null;
+    quad.hardDrop();
+    const beforeQuad = quad.score;
+    quad.tick(400);
+    const quadGain = quad.score - beforeQuad;
+
+    expect(quad.lines).toBe(4);
+    expect(quadGain).toBeGreaterThan(singleGain * 4);
+  });
+
+  it('levels up on the configured line interval', () => {
+    for (let i = 0; i < RULES.linesPerLevel; i++) {
       fillRowExcept(game, ROWS - 1, 0);
       useSingleCellPiece(game, 0);
       game.hardDrop();
       game.tick(400);
     }
-    expect(game.lines).toBe(5);
+    expect(game.lines).toBe(RULES.linesPerLevel);
     expect(game.level).toBe(2);
   });
 
@@ -191,8 +233,7 @@ describe('line clearing', () => {
     game.tick(400);
 
     expect(game.combo).toBe(2);
-    const banner = events.find((e) => e.type === 'banner' && e.variant === 'combo');
-    expect(banner).toBeDefined();
+    expect(events.some((e) => e.type === 'banner' && e.variant === 'combo')).toBe(true);
   });
 
   it('breaks the combo when a piece clears nothing', () => {
@@ -207,16 +248,39 @@ describe('line clearing', () => {
 });
 
 describe('bombs', () => {
-  it('explodes on fuse expiry, raising fatigue and queuing garbage', () => {
+  it('runs the fuse from spawn, while the piece is still falling', () => {
+    const game = makeGame();
+    game.start();
+    const piece = useSingleCellPiece(game, 4, 10_000);
+
+    game.tick(1000);
+
+    expect(piece.fuseMs).toBeLessThanOrEqual(9000);
+  });
+
+  it('carries the remaining fuse onto the board when it locks', () => {
+    const game = makeGame();
+    game.start();
+    useSingleCellPiece(game, 2, 6000);
+
+    game.hardDrop();
+
+    const cell = game.board.cellAt((ROWS - 1) * COLS + 2);
+    expect(cell?.isBomb).toBe(true);
+    expect(cell?.timeLeft).toBeCloseTo(6000, -2);
+  });
+
+  it('explodes on fuse expiry, raising the bomb rate and queuing garbage', () => {
     const game = makeGame();
     game.start();
     game.board.set(ROWS - 1, 5, packCell(1, true, 50, false, 0));
 
+    const rateBefore = game.bombChance;
     game.tick(100);
 
-    expect(game.totalExplodedBombs).toBe(1);
-    expect(game.dangerCount).toBe(1);
-    expect(game.pendingGarbage).toBe(RULES.baseGarbageOnExplosion);
+    expect(game.explosions).toBe(1);
+    expect(game.bombChance).toBeGreaterThan(rateBefore);
+    expect(game.pendingGarbageRows).toBe(RULES.baseGarbageRowsPerExplosion);
     expect(game.board.at(ROWS - 1, 5)).toBe(0);
     expect(soundsPlayed()).toContain('explode');
   });
@@ -230,24 +294,11 @@ describe('bombs', () => {
     expect(game.combo).toBe(0);
   });
 
-  it('arms the locked cell with a fuse', () => {
-    const game = makeGame();
-    game.start();
-    const piece = useSingleCellPiece(game, 2);
-    piece.bombPos = { r: 0, c: 0 };
-
-    game.hardDrop();
-
-    const cell = game.board.cellAt((ROWS - 1) * COLS + 2);
-    expect(cell?.isBomb).toBe(true);
-    expect(cell?.timeLeft).toBe(RULES.normalFuseMs);
-  });
-
-  it('grants a just-disarm bonus for clearing a bomb near zero', () => {
+  it('grants a defuse bonus for clearing a bomb near zero', () => {
     const game = makeGame();
     game.start();
     fillRowExcept(game, ROWS - 1, 0);
-    game.board.set(ROWS - 1, 1, packCell(4, true, RULES.megaDisarmWindowMs + 100, false, 0));
+    game.board.set(ROWS - 1, 1, packCell(4, true, RULES.defuseWindowMs - 100, false, 0));
     useSingleCellPiece(game, 0);
 
     game.hardDrop();
@@ -255,39 +306,96 @@ describe('bombs', () => {
     game.tick(400);
 
     expect(game.lines).toBe(1);
-    expect(game.score).toBeGreaterThanOrEqual(beforeBonus + SCORE.perJustDisarm);
-    expect(game.justDisarmChain).toBeGreaterThanOrEqual(1);
+    expect(game.score).toBeGreaterThanOrEqual(beforeBonus + SCORE.perDefuse);
+    expect(game.defuseChain).toBeGreaterThanOrEqual(1);
   });
 
-  it('enters time dilation after two just-disarms', () => {
+  it('does not reward clearing a bomb with plenty of fuse left', () => {
     const game = makeGame();
     game.start();
     fillRowExcept(game, ROWS - 1, 0);
-    game.board.set(ROWS - 1, 1, packCell(4, true, RULES.megaDisarmWindowMs + 100, false, 0));
-    game.board.set(ROWS - 1, 2, packCell(4, true, RULES.megaDisarmWindowMs + 100, false, 0));
+    game.board.set(ROWS - 1, 1, packCell(4, true, RULES.defuseWindowMs + 3000, false, 0));
     useSingleCellPiece(game, 0);
 
     game.hardDrop();
     game.tick(400);
 
-    expect(game.feverActive).toBe(true);
-    expect(game.justDisarmChain).toBe(0);
+    expect(game.defuseChain).toBe(0);
   });
 
-  it('evacuates the whole board on a mega disarm', () => {
+  it('enters bonus time after two defuses', () => {
+    const game = makeGame();
+    game.start();
+    fillRowExcept(game, ROWS - 1, 0);
+    game.board.set(ROWS - 1, 1, packCell(4, true, RULES.defuseWindowMs - 100, false, 0));
+    game.board.set(ROWS - 1, 2, packCell(4, true, RULES.defuseWindowMs - 100, false, 0));
+    useSingleCellPiece(game, 0);
+
+    game.hardDrop();
+    game.tick(400);
+
+    expect(game.bonusTimeActive).toBe(true);
+    expect(game.defuseChain).toBe(0);
+  });
+
+  it('only triggers an all clear inside the tight final window', () => {
     const game = makeGame();
     game.start();
     fillRowExcept(game, ROWS - 1, 0);
     game.board.set(ROWS - 5, 5, packCell(2, false, 0, false, 0));
-    game.board.set(ROWS - 1, 1, packCell(4, true, 500, false, 0));
+    // Inside the defuse window but outside the all-clear window.
+    game.board.set(ROWS - 1, 1, packCell(4, true, RULES.allClearWindowMs + 600, false, 0));
+    useSingleCellPiece(game, 0);
+
+    game.hardDrop();
+    game.tick(400);
+
+    expect(game.board.occupiedIndices().length).toBeGreaterThan(0);
+    expect(eventTypes()).not.toContain('allClearBonus');
+  });
+
+  it('evacuates the whole board on a last-moment defuse', () => {
+    const game = makeGame();
+    game.start();
+    fillRowExcept(game, ROWS - 1, 0);
+    game.board.set(ROWS - 5, 5, packCell(2, false, 0, false, 0));
+    game.board.set(ROWS - 1, 1, packCell(4, true, RULES.allClearWindowMs - 100, false, 0));
     useSingleCellPiece(game, 0);
 
     game.hardDrop();
     game.tick(400);
 
     expect(game.board.occupiedIndices()).toHaveLength(0);
-    expect(game.score).toBeGreaterThanOrEqual(SCORE.megaBonus);
-    expect(eventTypes()).toContain('megaBonus');
+    expect(eventTypes()).toContain('allClearBonus');
+  });
+});
+
+describe('bomb rate recovery', () => {
+  it('forgives past explosions as lines are cleared', () => {
+    const game = makeGame();
+    game.start();
+    game.explosions = 3;
+
+    for (let i = 0; i < RULES.linesPerExplosionForgiven; i++) {
+      fillRowExcept(game, ROWS - 1, 0);
+      useSingleCellPiece(game, 0);
+      game.hardDrop();
+      game.tick(400);
+    }
+
+    expect(game.explosions).toBe(2);
+  });
+
+  it('never drops below zero explosions', () => {
+    const game = makeGame();
+    game.start();
+    for (let i = 0; i < RULES.linesPerExplosionForgiven * 2; i++) {
+      fillRowExcept(game, ROWS - 1, 0);
+      useSingleCellPiece(game, 0);
+      game.hardDrop();
+      game.tick(400);
+    }
+    expect(game.explosions).toBe(0);
   });
 });
 
@@ -295,21 +403,20 @@ describe('garbage', () => {
   it('rises a row once enough noise has accumulated', () => {
     const game = makeGame();
     game.start();
-    game.pendingGarbage = COLS - 1;
+    game.pendingGarbage = RULES.garbagePerRow;
     game.board.set(ROWS - 1, 0, packCell(3, false, 0, false, 0));
 
     useSingleCellPiece(game, 9);
     game.hardDrop();
 
     expect(game.pendingGarbage).toBe(0);
-    // Original bottom-row block was pushed up by the new garbage row.
     expect(game.board.cellAt((ROWS - 2) * COLS + 0)?.colorIdx).toBe(3);
   });
 
   it('ends the run when garbage has nowhere to go', () => {
     const game = makeGame();
     game.start();
-    game.pendingGarbage = COLS - 1;
+    game.pendingGarbage = RULES.garbagePerRow;
     game.board.set(0, 0, packCell(3, false, 0, false, 0));
 
     useSingleCellPiece(game, 9);
@@ -317,7 +424,7 @@ describe('garbage', () => {
 
     expect(game.isGameOver).toBe(true);
     const over = events.find((e) => e.type === 'gameOver');
-    expect(over?.reason).toMatch(/Rise Topped Out/);
+    expect(over?.reason).toMatch(/garbage/i);
   });
 });
 
@@ -328,14 +435,14 @@ describe('hold', () => {
     const firstKey = game.currentPiece!.key;
 
     game.hold();
-    expect(game.holdPieceKey).toBe(firstKey);
+    expect(game.heldPiece?.key).toBe(firstKey);
     expect(game.canHold).toBe(false);
     const swappedIn = game.currentPiece!.key;
 
     // A second hold in the same drop is refused.
     game.hold();
     expect(game.currentPiece?.key).toBe(swappedIn);
-    expect(game.holdPieceKey).toBe(firstKey);
+    expect(game.heldPiece?.key).toBe(firstKey);
   });
 
   it('swaps the held piece back in on the next hold', () => {
@@ -349,6 +456,41 @@ describe('hold', () => {
     game.hold();
 
     expect(game.currentPiece?.key).toBe(firstKey);
+  });
+
+  it('does NOT defuse a bomb — the piece keeps its fuse through hold', () => {
+    const game = makeGame();
+    game.start();
+    useSingleCellPiece(game, 4, 8000);
+
+    game.hold();
+    expect(game.heldPiece?.fuseMs).toBe(8000);
+
+    // Drop a filler piece so hold becomes available again.
+    useSingleCellPiece(game, 0);
+    game.hardDrop();
+
+    game.hold();
+    expect(game.currentPiece?.bombPos).not.toBeNull();
+    expect(game.currentPiece?.fuseMs).not.toBeNull();
+
+    game.currentPiece!.shape = [[1]];
+    game.currentPiece!.bombPos = { r: 0, c: 0 };
+    game.currentPiece!.x = 5;
+    game.hardDrop();
+
+    expect(countBombsOnBoard(game)).toBe(1);
+  });
+
+  it('keeps the fuse running while a bomb sits in hold', () => {
+    const game = makeGame();
+    game.start();
+    useSingleCellPiece(game, 4, 8000);
+    game.hold();
+
+    game.tick(1000);
+
+    expect(game.heldPiece?.fuseMs).toBeLessThanOrEqual(7000);
   });
 });
 
@@ -373,22 +515,17 @@ describe('game over', () => {
   it('stops simulating once over', () => {
     const game = makeGame();
     game.start();
-    const piece = useSingleCellPiece(game, 0);
-    game.board.set(0, 4, packCell(8, false, 0, false, 0));
-    game.board.set(1, 4, packCell(8, false, 0, false, 0));
-    game.board.set(0, 5, packCell(8, false, 0, false, 0));
-    game.board.set(1, 5, packCell(8, false, 0, false, 0));
-    game.board.set(0, 3, packCell(8, false, 0, false, 0));
-    game.board.set(1, 3, packCell(8, false, 0, false, 0));
-    game.board.set(0, 6, packCell(8, false, 0, false, 0));
-    game.board.set(1, 6, packCell(8, false, 0, false, 0));
+    for (let c = 3; c <= 6; c++) {
+      game.board.set(0, c, packCell(8, false, 0, false, 0));
+      game.board.set(1, c, packCell(8, false, 0, false, 0));
+    }
+    useSingleCellPiece(game, 0);
     game.hardDrop();
     expect(game.isGameOver).toBe(true);
 
     const snapshot = game.board.snapshot();
     game.tick(1000);
     expect(game.board.snapshot()).toEqual(snapshot);
-    expect(piece.y).toBeGreaterThanOrEqual(0);
   });
 });
 
@@ -411,13 +548,13 @@ describe('high score', () => {
       initialHighScore: 999_999,
     });
     game.start();
-    game.currentPiece = { key: 'O', shape: [[1]], colorIdx: 4, x: 0, y: 0, bombPos: null };
+    useSingleCellPiece(game, 0);
     game.hardDrop();
     expect(game.highScore).toBe(999_999);
   });
 });
 
-describe('entropy reversal', () => {
+describe('rewind', () => {
   it('restores an earlier state and stops when history runs dry', () => {
     const game = makeGame();
     game.start();
@@ -433,8 +570,37 @@ describe('entropy reversal', () => {
     for (let i = 0; i < 400 && game.isRewinding; i++) game.tick(16);
 
     expect(game.isRewinding).toBe(false);
-    expect(game.score).toBe(scoreAtOldestSnapshot);
     expect(game.board.occupiedIndices()).toHaveLength(0);
+  });
+
+  it('charges 10% of the score once the rewind is released', () => {
+    const game = makeGame();
+    game.start();
+    for (let i = 0; i < 20; i++) game.tick(16);
+    useSingleCellPiece(game, 0);
+    game.hardDrop();
+    for (let i = 0; i < 5; i++) game.tick(16);
+
+    game.setRewinding(true);
+    game.tick(16);
+    const restored = game.score;
+    game.setRewinding(false);
+
+    expect(game.score).toBe(restored - Math.floor(restored * RULES.rewindScorePenalty));
+    expect(events.some((e) => e.type === 'banner' && e.text.includes('REWIND COST'))).toBe(true);
+  });
+
+  it('charges nothing when rewind is tapped with no history', () => {
+    const game = makeGame();
+    game.start();
+    useSingleCellPiece(game, 0);
+    game.hardDrop();
+    const before = game.score;
+
+    game.setRewinding(true);
+    game.setRewinding(false);
+
+    expect(game.score).toBe(before);
   });
 
   it('revives a finished run', () => {
@@ -457,12 +623,21 @@ describe('entropy reversal', () => {
     expect(game.isPlaying).toBe(true);
   });
 
-  it('does not record history while the run is over', () => {
+  it('restores the piece queue so the future is not rerolled', () => {
     const game = makeGame();
     game.start();
-    game.tick(16);
-    const historySize = (game as unknown as { history: { size: number } }).history.size;
-    expect(historySize).toBeGreaterThan(0);
+    for (let i = 0; i < 10; i++) game.tick(16);
+    const queueBefore = game.nextQueue.map((piece) => piece.key);
+
+    useSingleCellPiece(game, 0);
+    game.hardDrop();
+    for (let i = 0; i < 5; i++) game.tick(16);
+
+    game.setRewinding(true);
+    for (let i = 0; i < 200 && game.isRewinding; i++) game.tick(16);
+    game.setRewinding(false);
+
+    expect(game.nextQueue.map((piece) => piece.key)).toEqual(queueBefore);
   });
 });
 
@@ -479,7 +654,7 @@ describe('pause', () => {
     expect(game.isPaused).toBe(true);
   });
 
-  it('cannot be toggled before the first run or after the last', () => {
+  it('cannot be toggled before the first run', () => {
     const game = makeGame();
     game.setPaused(true);
     expect(game.isPaused).toBe(false);

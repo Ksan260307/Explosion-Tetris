@@ -1,6 +1,12 @@
-import { BLOCK_SIZE, CELL_COUNT, COLS, DANGER_ZONE_ROWS, ROWS } from './constants';
+import {
+  BLOCK_SIZE,
+  CELL_COUNT,
+  COLS,
+  DANGER_ZONE_ROWS,
+  GARBAGE_COLOR_IDX,
+  ROWS,
+} from './constants';
 import type { Cell, Matrix } from './types';
-import type { Xorshift32 } from './rng';
 
 /**
  * Bit layout of one packed cell (0 means empty):
@@ -255,20 +261,24 @@ export class Board {
   }
 
   /**
-   * Push one garbage row up from the bottom, leaving a single random gap.
+   * Push one garbage row up from the bottom, leaving a gap at `gapCol`.
+   *
+   * The caller supplies the column so that every row in one wave shares it.
+   * Re-rolling the gap per row (as the original did) scatters holes down the
+   * stack and makes the garbage effectively impossible to clear.
+   *
    * Callers must check {@link isTopRowOccupied} first — a full top row means
    * the rise would push blocks out of the field.
    */
-  riseGarbageRow(rng: Xorshift32): void {
+  riseGarbageRow(gapCol: number): void {
     for (let r = 0; r < ROWS - 1; r++) {
       for (let c = 0; c < COLS; c++) {
         this.cells[r * COLS + c] = this.at(r + 1, c);
       }
     }
-    const gapCol = rng.int(COLS);
     for (let c = 0; c < COLS; c++) {
       this.cells[(ROWS - 1) * COLS + c] =
-        c === gapCol ? 0 : packCell(rng.int(7) + 1, false, 0, false, 0);
+        c === gapCol ? 0 : packCell(GARBAGE_COLOR_IDX, false, 0, false, 0);
     }
   }
 

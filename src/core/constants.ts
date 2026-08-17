@@ -29,6 +29,8 @@ export const COLOR_PALETTE: readonly string[] = [
   '#ffaa00',
 ];
 
+/** Garbage rows use the neutral grey so they read as "not yours". */
+export const GARBAGE_COLOR_IDX = 8;
 export const SPARK_COLOR_IDX = 9;
 
 /** Palette lookup that never returns `undefined` for an out-of-range index. */

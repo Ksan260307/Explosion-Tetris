@@ -1,10 +1,10 @@
 /**
- * Xorshift32 PRNG with entropy harvesting.
+ * Xorshift32 pseudo-random number generator.
  *
  * The simulation is deterministic given a seed: the same seed and the same
- * sequence of draws always produce the same run. Environmental noise (pointer
- * movement, key codes) is folded into the state via {@link Xorshift32.injectNoise}
- * so that live play stays unpredictable without sacrificing replayability.
+ * sequence of draws always produce the same run. Input noise (pointer movement,
+ * key codes) is folded into the state via {@link Xorshift32.injectNoise} so that
+ * live play stays unpredictable without sacrificing replayability.
  */
 export class Xorshift32 {
   private static readonly FALLBACK_SEED = 123456789;

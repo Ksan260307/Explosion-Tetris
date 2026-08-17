@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Board, packCell, unpackCell } from '../src/core/board';
-import { BLOCK_SIZE, COLS, ROWS } from '../src/core/constants';
-import { Xorshift32 } from '../src/core/rng';
+import { BLOCK_SIZE, COLS, GARBAGE_COLOR_IDX, ROWS } from '../src/core/constants';
 
 /** Fill an entire row with plain blocks. */
 function fillRow(board: Board, row: number, exceptCol?: number): void {
@@ -156,23 +155,36 @@ describe('Board.collapseColumns', () => {
 describe('Board.riseGarbageRow', () => {
   it('pushes the stack up and adds a row with exactly one gap', () => {
     const board = new Board();
-    const rng = new Xorshift32(42);
     board.set(ROWS - 1, 0, packCell(3, false, 0, false, 0));
 
-    board.riseGarbageRow(rng);
+    board.riseGarbageRow(4);
 
     expect(board.cellAt(Board.indexOf(ROWS - 2, 0))?.colorIdx).toBe(3);
+    expect(board.at(ROWS - 1, 4)).toBe(0);
     let gaps = 0;
     for (let c = 0; c < COLS; c++) if (board.at(ROWS - 1, c) === 0) gaps++;
     expect(gaps).toBe(1);
   });
 
-  it('never emits a bomb in garbage', () => {
+  it('keeps the gap aligned across a wave so the stack stays clearable', () => {
     const board = new Board();
-    const rng = new Xorshift32(7);
-    for (let i = 0; i < 5; i++) board.riseGarbageRow(rng);
+    for (let i = 0; i < 4; i++) board.riseGarbageRow(6);
+
+    // A single vertical column of four fills every hole in the wave.
+    for (let r = ROWS - 4; r < ROWS; r++) {
+      expect(board.at(r, 6)).toBe(0);
+    }
+    board.set(ROWS - 1, 6, packCell(1, false, 0, false, 0));
+    expect(board.findFullRows()).toEqual([ROWS - 1]);
+  });
+
+  it('uses the neutral garbage colour and never emits a bomb', () => {
+    const board = new Board();
+    for (let i = 0; i < 5; i++) board.riseGarbageRow(2);
     for (const idx of board.occupiedIndices()) {
-      expect(board.cellAt(idx)?.isBomb).toBe(false);
+      const cell = board.cellAt(idx);
+      expect(cell?.isBomb).toBe(false);
+      expect(cell?.colorIdx).toBe(GARBAGE_COLOR_IDX);
     }
   });
 });

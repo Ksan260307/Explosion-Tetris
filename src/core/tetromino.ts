@@ -105,14 +105,18 @@ export function filledCells(shape: Matrix): BombPos[] {
 }
 
 /**
- * Build a spawn-ready piece. When `armed` is true one random filled cell is
- * designated as the bomb.
+ * Build a spawn-ready piece. Passing a fuse arms one random filled cell; pass
+ * null for an ordinary piece.
  */
-export function createPiece(key: TetrominoKey, rng: Xorshift32, armed = false): Piece {
+export function createPiece(
+  key: TetrominoKey,
+  rng: Xorshift32,
+  fuseMs: number | null = null,
+): Piece {
   const def = TETROMINOS[key];
   const shape = cloneShape(def.shape);
   let bombPos: BombPos | null = null;
-  if (armed) {
+  if (fuseMs !== null) {
     const cells = filledCells(shape);
     bombPos = cells.length > 0 ? rng.pick(cells) : null;
   }
@@ -123,6 +127,7 @@ export function createPiece(key: TetrominoKey, rng: Xorshift32, armed = false): 
     x: Math.floor(COLS / 2) - Math.floor((shape[0]?.length ?? 0) / 2),
     y: 0,
     bombPos,
+    fuseMs: bombPos ? fuseMs : null,
   };
 }
 
@@ -135,5 +140,6 @@ export function clonePiece(piece: Piece): Piece {
     x: piece.x,
     y: piece.y,
     bombPos: piece.bombPos ? { ...piece.bombPos } : null,
+    fuseMs: piece.fuseMs,
   };
 }

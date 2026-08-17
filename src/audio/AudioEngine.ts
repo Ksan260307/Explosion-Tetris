@@ -14,8 +14,10 @@ interface ToneOptions {
 /** Ambient drone parameters derived from live game state. */
 export interface AmbientState {
   active: boolean;
-  fever: boolean;
-  danger: number;
+  /** Bonus time shifts the drone lower and faster. */
+  bonus: boolean;
+  /** Detonations so far; the drone tightens as the run degrades. */
+  intensity: number;
 }
 
 type AudioContextCtor = new () => AudioContext;
@@ -58,7 +60,7 @@ export class AudioEngine {
   private bgmOsc: OscillatorNode | null = null;
   private bgmGain: GainNode | null = null;
   private bgmLfo: OscillatorNode | null = null;
-  private ambient: AmbientState = { active: false, fever: false, danger: 0 };
+  private ambient: AmbientState = { active: false, bonus: false, intensity: 0 };
 
   constructor(
     private readonly getSettings: () => Settings,
@@ -151,12 +153,12 @@ export class AudioEngine {
       0.5,
     );
     this.bgmOsc.frequency.setTargetAtTime(
-      (state.fever ? 80 : 110) + state.danger * 3,
+      (state.bonus ? 80 : 110) + state.intensity * 3,
       ctx.currentTime,
       1,
     );
     this.bgmLfo.frequency.setTargetAtTime(
-      state.fever ? 4 : 0.5 + state.danger * 0.1,
+      state.bonus ? 4 : 0.5 + state.intensity * 0.1,
       ctx.currentTime,
       1,
     );

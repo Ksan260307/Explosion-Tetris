@@ -101,7 +101,7 @@ export class App {
     });
 
     this.attachInput(canvas);
-    this.harvestEntropy();
+    this.seedRngFromUserInput();
   }
 
   /** Wire up input, paint the initial frame and start the loop. */
@@ -148,10 +148,10 @@ export class App {
   }
 
   /**
-   * Fold device noise into the PRNG, so bomb placement is unpredictable even
+   * Fold input noise into the PRNG, so bomb placement is unpredictable even
    * though the simulation itself stays deterministic given a seed.
    */
-  private harvestEntropy(): void {
+  private seedRngFromUserInput(): void {
     document.addEventListener('pointermove', (event) => {
       this.rng.injectNoise(event.clientX + event.clientY);
     });
@@ -171,7 +171,7 @@ export class App {
     if (simulating) this.effects.update(deltaTime);
     if (!this.game.isPaused) this.overlays.update(deltaTime);
 
-    if (this.hudDirty || this.game.feverActive) {
+    if (this.hudDirty || this.game.bonusTimeActive) {
       this.hud.refresh();
       this.hudDirty = false;
     }
@@ -194,8 +194,8 @@ export class App {
       case 'banner':
         this.overlays.showBanner(event.text, event.variant, event.durationMs);
         break;
-      case 'megaBonus':
-        this.overlays.showMegaBonus(event.amount);
+      case 'allClearBonus':
+        this.overlays.showAllClearBonus(event.amount);
         break;
       case 'started':
         this.overlays.hideAll();
@@ -233,10 +233,10 @@ export class App {
         (game.isPlaying || game.phase === Phase.Ready || game.phase === Phase.GameOver) &&
         !game.isPaused &&
         !game.isRewinding,
-      fever: game.feverActive,
-      danger: game.dangerCount,
+      bonus: game.bonusTimeActive,
+      intensity: game.explosions,
     };
-    const signature = `${state.active}|${state.fever}|${state.danger}|${this.settings.bgmEnabled}|${this.settings.bgmVolume}`;
+    const signature = `${state.active}|${state.bonus}|${state.intensity}|${this.settings.bgmEnabled}|${this.settings.bgmVolume}`;
     if (!force && signature === this.ambientSignature) return;
     this.ambientSignature = signature;
     this.audio.updateAmbient(state);

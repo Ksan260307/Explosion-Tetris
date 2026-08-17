@@ -6,26 +6,31 @@ import { canvasEl, el } from './dom';
 const HOLD_READY_CLASS = 'mt-1 text-[9px] text-cyan-400 small-arcade transition-colors';
 const HOLD_LOCKED_CLASS = 'mt-1 text-[9px] text-gray-600 small-arcade transition-colors';
 
-/** The status header: score, level, dynamics bars and piece previews. */
+/** The status header: score, level, difficulty meters and piece previews. */
 export class Hud {
   private readonly score = el('scoreDisplay');
   private readonly level = el('levelDisplay');
   private readonly highScore = el('highScoreDisplay');
   private readonly finalHighScore = el('finalHighScore');
-  private readonly danger = el('dangerDisplay');
-  private readonly dangerStage = el('dangerStageDisplay');
-  private readonly dangerBar = el('dangerBar');
-  private readonly fever = el('feverDisplay');
-  private readonly feverCombo = el('feverComboDisplay');
-  private readonly feverBar = el('feverBar');
+  private readonly bombRate = el('bombRateDisplay');
+  private readonly incomingGarbage = el('incomingGarbageDisplay');
+  private readonly bombRateBar = el('bombRateBar');
+  private readonly bonus = el('bonusDisplay');
+  private readonly bonusChain = el('bonusChainDisplay');
+  private readonly bonusBar = el('bonusBar');
   private readonly holdStatus = el('holdStatus');
   private readonly holdPreview = new PreviewRenderer(canvasEl('holdCanvas'));
-  private readonly nextPreview = new PreviewRenderer(canvasEl('nextCanvas'));
+  private readonly nextPreviews: PreviewRenderer[];
 
   /** Last drawn preview state, so the mini canvases only repaint on change. */
   private previewSignature = '';
 
-  constructor(private readonly game: Game) {}
+  constructor(private readonly game: Game) {
+    this.nextPreviews = Array.from(
+      { length: RULES.nextQueueLength },
+      (_, i) => new PreviewRenderer(canvasEl(`nextCanvas${i}`)),
+    );
+  }
 
   refresh(): void {
     const game = this.game;
@@ -34,29 +39,43 @@ export class Hud {
     this.level.textContent = String(game.level);
     this.setHighScore(game.highScore);
 
-    const dangerInStage = game.dangerCount % RULES.dangerPerStage;
-    this.danger.textContent = `${dangerInStage} / ${RULES.dangerPerStage}`;
-    this.dangerStage.textContent = `PHASE ${game.dangerStage}`;
-    this.dangerBar.style.width = `${Math.round((dangerInStage / RULES.dangerPerStage) * 100)}%`;
+    // The bomb rate is what actually decides the run, so it gets the meter.
+    const bombPercent = Math.round(game.bombChance * 100);
+    this.bombRate.textContent = `${bombPercent}%`;
+    const incoming = game.pendingGarbageRows;
+    this.incomingGarbage.textContent = incoming > 0 ? `GARBAGE +${incoming}` : 'NO GARBAGE';
+    this.incomingGarbage.className =
+      incoming > 0
+        ? 'small-arcade text-[10px] text-orange-300'
+        : 'small-arcade text-[10px] text-gray-500';
+    this.bombRateBar.style.width = `${Math.round((game.bombChance / RULES.maxBombChance) * 100)}%`;
 
-    if (game.feverActive) {
-      this.fever.textContent = `${(game.feverTimer / 1000).toFixed(1)}s`;
-      this.feverCombo.textContent = 'ACTIVE / DILATION';
-      this.feverBar.style.width = `${Math.round((game.feverTimer / RULES.feverDurationMs) * 100)}%`;
+    if (game.bonusTimeActive) {
+      this.bonus.textContent = `${(game.bonusTimer / 1000).toFixed(1)}s`;
+      this.bonusChain.textContent = 'ACTIVE / SCORE x2';
+      this.bonusBar.style.width = `${Math.round((game.bonusTimer / RULES.bonusDurationMs) * 100)}%`;
     } else {
-      this.fever.textContent = 'READY';
-      this.feverCombo.textContent = `CHAIN ${game.justDisarmChain}/${RULES.feverChainRequired}`;
-      this.feverBar.style.width = `${Math.round((game.justDisarmChain / RULES.feverChainRequired) * 100)}%`;
+      this.bonus.textContent = 'READY';
+      this.bonusChain.textContent = `DEFUSE ${game.defuseChain}/${RULES.bonusChainRequired}`;
+      this.bonusBar.style.width = `${Math.round((game.defuseChain / RULES.bonusChainRequired) * 100)}%`;
     }
 
-    this.holdStatus.textContent = game.canHold ? 'READY' : 'LOCKED';
+    this.holdStatus.textContent = game.canHold ? 'READY' : 'USED';
     this.holdStatus.className = game.canHold ? HOLD_READY_CLASS : HOLD_LOCKED_CLASS;
 
-    const signature = `${game.holdPieceKey}|${game.canHold}|${game.nextPieceKey}|${game.nextPieceBomb}`;
+    const signature = [
+      game.heldPiece?.key,
+      game.heldPiece?.fuseMs !== null && game.heldPiece !== null,
+      game.canHold,
+      ...game.nextQueue.map((piece) => `${piece.key}:${piece.fuseMs === null ? 'x' : 'b'}`),
+    ].join('|');
+
     if (signature !== this.previewSignature) {
       this.previewSignature = signature;
-      this.holdPreview.draw(game.holdPieceKey, { enabled: game.canHold });
-      this.nextPreview.draw(game.nextPieceKey, { armed: game.nextPieceBomb });
+      this.holdPreview.draw(game.heldPiece, { enabled: game.canHold });
+      this.nextPreviews.forEach((preview, i) => {
+        preview.draw(game.nextQueue[i] ?? null);
+      });
     }
   }
 

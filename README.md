@@ -1,75 +1,96 @@
-# 💣 Explosion Tetris: UCD-F Core Simulation
+# 💣 Explosion Tetris
 
-**The Chaos Evolution of Constrained Dynamics**
+**A falling-block puzzle where some of the blocks are on a timer.**
 
-Explosion Tetris is not just a puzzle game; it is a high-performance, deterministic state transition simulation built on the **Universal Constrained Dynamics Framework (UCD-F)**. It takes the classic falling-block formula and injects volatile mechanics driven by environment-harvested entropy.
+Ordinary block puzzles ask one question: _where does this piece go?_ Explosion Tetris adds a
+second, competing one: _what has to be cleared first?_ Some pieces spawn with a lit bomb. Clear
+the line it sits in before the fuse runs out, or it detonates — blowing a hole in your stack,
+dumping garbage rows on you, and making future bombs more likely.
 
----
-
-## 🏗 System Architecture (UCD-F Spec)
-
-This simulation is engineered with extreme performance constraints in mind, utilizing:
-
-- **Bit-Packed SoA (Structure of Arrays):** The entire game board is managed within a single `Uint32Array`. Every block's state—color, explosive fuse, clearing flags, and spatial offsets—is packed into a 32-bit integer to ensure zero-allocation during the core logic loop.
-- **Deterministic Fixed-Point Arithmetic:** All physics and particle cloud dynamics utilize 16.16 fixed-point math, eliminating floating-point non-determinism across different hardware architectures.
-- **Entropy Harvesting:** Device noise and user input are dynamically normalized and internalized as system entropy (E2/E3), directly influencing bomb spawn rates and fatigue levels.
-- **Entropy Reversal (E-REV):** A GPU-inspired ring buffer maintains a history of the last 300 frames. This allows users to rewind causality up to 5 seconds, even after a system collapse (Game Over).
+[日本語版 README](README_JA.md)
 
 ---
 
-## 💣 Core Dynamics
+## 💣 How it works
 
-### ■ Bomb Entities & Half-Life
+### Bombs
 
-Select tetrominos spawn with live explosives. These entities have a fixed half-life (10s default / 5s in Critical state). Failure to disarm through line-clearing results in a kinetic explosion, destroying localized blocks and generating high-intensity "E3 Noise" (Garbage Blocks).
+A piece with a red dot carries a bomb. **The fuse starts the moment the piece appears** and keeps
+running while it falls, while it sits in hold, and after it locks into the stack. The countdown is
+printed on the block itself.
 
-### ■ VIF Dynamics (Velocity / Intensity / Fatigue)
+Let it reach zero and it explodes: a 3×3 hole in your stack, garbage rows queued against you, and a
+permanent bump to the bomb spawn rate for the rest of the run.
 
-- **Velocity:** Base drop speed increases as the level scales.
-- **Intensity:** Scoring and visual feedback scale with your current **COMBO (REN)** chain.
-- **Fatigue (DANGER):** Failed disarms and explosions accumulate fatigue. High fatigue lead to **ZERO-LOCK** (System Collapse / Game Over).
+### Defusing
 
-### ■ Mega Disarm / Total Evacuation
+Clearing the line a bomb is in defuses it. Doing so with **1.5 seconds or less** on the clock is a
+**defuse bonus** (+900). Two defuses in a run trigger **Bonus Time**.
 
-Clearing a bomb at its critical limit (1 second or less) triggers a **Mega Disarm**, performing a total evacuation of all active entities on the board for a massive score bonus.
+Cut it as fine as **0.4 seconds** and you get a **Perfect Defuse** — the entire board is evacuated
+for a large bonus. It is a genuine gamble: miss the window and the bomb goes off instead.
 
----
+### Bonus Time
 
-## 🕹 Interface & Controls
+12 seconds of doubled score — but the pieces fall _faster_, not slower. More points, less thinking
+time.
 
-### PC Navigation
+### Garbage
 
-| Action               | Default Keybind               |
-| :------------------- | :---------------------------- |
-| Move Left/Right      | `←` / `→`                     |
-| Rotate (CW)          | `↑`                           |
-| Soft Drop            | `↓` (Hold for Fast Drop)      |
-| Hard Drop            | `Space` (with Kinetic Impact) |
-| Hold Piece           | `Shift`                       |
-| **Entropy Reversal** | **`Z` (Hold to Rewind)**      |
-| Suspend/Pause        | `P`                           |
-| Configure Params     | `O`                           |
+Explosions queue garbage rows that push up from the bottom. Every row in one wave shares the same
+gap column, so a wave is always clearable if you can reach the gap in time.
 
-### Mobile / Touch Interface
+### Recovering
 
-- **Tap:** Rotate Entity
-- **Swipe Horizontal:** Translate Entity
-- **Swipe Down:** Initiate Soft Drop (Continuous)
-- **Flick Up:** Trigger Hard Drop
-- **Two-Finger Tap:** Hold Entity
-- **E-REV Button:** Reverse Entropy
+Past explosions raise the bomb rate, but **every 10 lines you clear forgives one of them**. A bad
+patch is a setback, not a death sentence.
+
+### Rewind
+
+Hold the rewind key to run the game backwards up to 5 seconds — even after a game over, which
+revives the run. It costs **10% of your score** each time you use it.
 
 ---
 
-## 🛠 Environmental Parameters
+## 🕹 Controls
 
-Adjust simulation parameters—including **SE Volume**, **Drone Synth BGM**, **Lock Delay**, and **Difficulty (VIF Scaling)**—via the `UCD-F PARAMS` console. All configurations and high-entropy states are persisted via local storage.
+### Keyboard
+
+| Action          | Default                  |
+| :-------------- | :----------------------- |
+| Move left/right | `←` / `→`                |
+| Rotate          | `↑`                      |
+| Soft drop       | `↓` (hold for fast drop) |
+| Hard drop       | `Space`                  |
+| Hold piece      | `Shift`                  |
+| **Rewind**      | **`Z` (hold)**           |
+| Pause           | `P`                      |
+| Settings        | `O`                      |
+
+All bindings are configurable in the settings panel.
+
+### Touch
+
+- **Tap:** rotate
+- **Swipe left/right:** move
+- **Swipe down:** soft drop
+- **Flick up:** hard drop
+- **Two-finger tap / HOLD button:** hold
+- **REWIND button:** rewind
+
+---
+
+## ⚙️ Settings
+
+Sound and music volume, difficulty, lock delay, swipe sensitivity and the danger-zone overlay are
+all adjustable. Settings and your best score are saved in the browser's local storage.
 
 ---
 
 ## 🧪 Development
 
-The simulation is written in **TypeScript** (strict mode) and bundled with **Vite**. Tailwind CSS is compiled at build time rather than pulled from a CDN.
+Written in **TypeScript** (strict mode) and bundled with **Vite**. Tailwind CSS is compiled at build
+time rather than pulled from a CDN.
 
 ```bash
 npm install     # install dependencies
@@ -92,11 +113,11 @@ npm run preview # serve the production bundle locally
 
 ```
 src/
-  core/      Pure simulation primitives — board, RNG, fixed-point, rules
+  core/      Pure simulation primitives — board, RNG, piece bag, fixed-point, rules
   game/      Game class, event bus and the rewind ring buffer
   effects/   Particles, floating score text, screen shake
   render/    Canvas painters for the playfield and piece previews
-  audio/     Web Audio synth (SFX + drone BGM)
+  audio/     Web Audio synth (sound effects + background drone)
   input/     Keyboard, touch and on-screen button handling
   ui/        HUD, overlays and the settings panel
   app/       Composition root and the animation loop
@@ -104,18 +125,30 @@ tests/       Vitest suites for the DOM-free layers
 legacy/      The original single-file build, kept for reference
 ```
 
-The layering rule: `core/` and `game/` never touch the DOM. The simulation
-publishes typed events (`GameEvent`) and the `app/` layer routes them to audio,
-effects and UI — which is what makes the whole simulation unit-testable.
+The layering rule: `core/` and `game/` never touch the DOM. The simulation publishes typed events
+(`GameEvent`) and the `app/` layer routes them to audio, effects and UI — which is what makes the
+whole simulation unit-testable.
+
+### Implementation notes
+
+- **Bit-packed board.** The playfield is one `Uint32Array`; colour, bomb flag, fuse, clearing flag
+  and render offset are packed into each 32-bit cell, so the core loop allocates nothing.
+- **Fixed-point particles.** Particle motion uses 16.16 fixed-point maths, keeping it reproducible
+  across machines.
+- **Seven-bag randomiser.** Every tetromino appears once per bag, bounding droughts at 12 pieces.
+- **Ring-buffer history.** The last 300 frames are kept in a fixed-capacity ring buffer for rewind.
+
+All gameplay tuning lives in [`src/core/rules.ts`](src/core/rules.ts).
 
 ## 🚀 CI/CD
 
 Two GitHub Actions workflows:
 
-- **`ci.yml`** — on every push and pull request: format check, lint, typecheck, tests with coverage, and a production build. Runs against Node 22 and 24.
-- **`deploy.yml`** — on push to `main`: re-verifies, builds with the Pages base path, and publishes to **GitHub Pages**.
+- **`ci.yml`** — on every push and pull request: format check, lint, typecheck, tests with coverage,
+  and a production build. Runs against Node 22 and 24.
+- **`deploy.yml`** — on push to `main`: re-verifies, builds with the Pages base path, and publishes
+  to **GitHub Pages**.
 
-The deploy workflow enables Pages itself on its first run (`configure-pages` with `enablement: true`). If your organisation restricts that, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions** manually instead.
-
-**INITIATE UCD-F SYSTEM?**
-[ CONNECT ]
+The deploy workflow enables Pages itself on its first run (`configure-pages` with
+`enablement: true`). If your organisation restricts that, set **Settings → Pages → Build and
+deployment → Source** to **GitHub Actions** manually instead.

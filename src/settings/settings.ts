@@ -37,6 +37,12 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
 };
 
 export const STORAGE_KEYS = {
+  highScore: 'explosionTetris.highScore',
+  settings: 'explosionTetris.settings',
+} as const;
+
+/** Keys used before the terminology cleanup; read once so saves carry over. */
+const LEGACY_STORAGE_KEYS = {
   highScore: 'ucdf_highscore',
   settings: 'ucdf_settings',
 } as const;
@@ -107,13 +113,16 @@ export interface PersistedState {
 export function loadPersistedState(store: SettingsStore): PersistedState {
   let settings = normalizeSettings(null);
   try {
-    const saved = store.getItem(STORAGE_KEYS.settings);
+    const saved =
+      store.getItem(STORAGE_KEYS.settings) ?? store.getItem(LEGACY_STORAGE_KEYS.settings);
     if (saved !== null) settings = normalizeSettings(JSON.parse(saved));
   } catch {
     // Corrupt payload: fall back to defaults rather than blocking startup.
   }
 
-  const savedScore = Number.parseInt(store.getItem(STORAGE_KEYS.highScore) ?? '', 10);
+  const rawScore =
+    store.getItem(STORAGE_KEYS.highScore) ?? store.getItem(LEGACY_STORAGE_KEYS.highScore) ?? '';
+  const savedScore = Number.parseInt(rawScore, 10);
   const highScore = Number.isFinite(savedScore) && savedScore > 0 ? savedScore : 0;
 
   return { settings, highScore };
