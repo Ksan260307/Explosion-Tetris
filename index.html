@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <meta
+      name="description"
+      content="Explosion Tetris — UCD-F Core Simulation. 決定論的な固定小数点演算とビットパック盤面で駆動する落ち物パズル。"
+    />
+    <meta name="theme-color" content="#050505" />
+    <title>UCD-F Core Simulation</title>
+  </head>
+  <body class="min-h-screen flex flex-col items-center justify-center p-3 sm:p-4">
+    <div class="w-full max-w-4xl flex flex-col items-center gap-3">
+      <!-- HUD HEADER -->
+      <div class="w-full max-w-[680px] grid grid-cols-5 gap-2 sm:gap-3">
+        <div class="hud-card p-2 sm:p-3 flex flex-col items-center justify-center">
+          <div class="mini-label mb-1">HOLD</div>
+          <canvas
+            id="holdCanvas"
+            width="72"
+            height="72"
+            class="bg-gray-950 rounded-lg border border-gray-800 cursor-pointer pressable"
+          ></canvas>
+          <div id="holdStatus" class="mt-1 text-[9px] text-cyan-400 small-arcade transition-colors">
+            READY
+          </div>
+        </div>
+        <div class="hud-card p-2 sm:p-3 flex flex-col items-center justify-center">
+          <div class="mini-label mb-1">SCORE</div>
+          <div
+            id="scoreDisplay"
+            class="small-arcade text-sm sm:text-base text-green-400 text-center break-all"
+          >
+            0
+          </div>
+        </div>
+        <div class="hud-card p-2 sm:p-3 flex flex-col items-center justify-center">
+          <div class="mini-label mb-1">LEVEL</div>
+          <div id="levelDisplay" class="small-arcade text-sm sm:text-base text-cyan-400">1</div>
+        </div>
+        <div class="hud-card p-2 sm:p-3 flex flex-col items-center justify-center">
+          <div class="mini-label mb-1">HIGH</div>
+          <div
+            id="highScoreDisplay"
+            class="small-arcade text-sm sm:text-base text-yellow-300 text-center break-all"
+          >
+            0
+          </div>
+        </div>
+        <div class="hud-card p-2 sm:p-3 flex flex-col items-center justify-center">
+          <div class="mini-label mb-1">NEXT</div>
+          <canvas
+            id="nextCanvas"
+            width="72"
+            height="72"
+            class="bg-gray-950 rounded-lg border border-gray-800"
+          ></canvas>
+        </div>
+      </div>
+
+      <div class="w-full max-w-[680px] grid grid-cols-2 gap-2">
+        <button
+          id="btnPause"
+          class="hud-card py-2 px-3 text-xs sm:text-sm small-arcade text-gray-200 hover:bg-gray-800/70 transition-colors"
+        >
+          PAUSE
+        </button>
+        <button
+          id="btnSettings"
+          class="hud-card py-2 px-3 text-xs sm:text-sm small-arcade text-gray-200 hover:bg-gray-800/70 transition-colors"
+        >
+          SETTINGS
+        </button>
+      </div>
+
+      <!-- UCD-F DYNAMICS BARS -->
+      <div class="w-full max-w-[680px] grid grid-cols-2 gap-2">
+        <div class="hud-card px-3 py-2">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <div class="mini-label mb-1">ENTROPY (E2)</div>
+              <div id="dangerDisplay" class="small-arcade text-xs text-red-300">0 / 2</div>
+            </div>
+            <div id="dangerStageDisplay" class="small-arcade text-[10px] text-red-400">PHASE 0</div>
+          </div>
+          <div class="mt-2 h-2 rounded-full bg-red-950/70 overflow-hidden border border-red-900/70">
+            <div
+              id="dangerBar"
+              class="h-full bg-gradient-to-r from-red-500 to-orange-400"
+              style="width: 0%"
+            ></div>
+          </div>
+        </div>
+        <div class="hud-card px-3 py-2">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <div class="mini-label mb-1">TIME DILATION</div>
+              <div id="feverDisplay" class="small-arcade text-xs text-fuchsia-300">READY</div>
+            </div>
+            <div id="feverComboDisplay" class="small-arcade text-[10px] text-fuchsia-400">
+              CHAIN 0/2
+            </div>
+          </div>
+          <div
+            class="mt-2 h-2 rounded-full bg-fuchsia-950/70 overflow-hidden border border-fuchsia-900/70"
+          >
+            <div
+              id="feverBar"
+              class="h-full bg-gradient-to-r from-fuchsia-500 to-cyan-400"
+              style="width: 0%"
+            ></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- GAME VIEWPORT -->
+      <div class="relative w-full flex justify-center">
+        <div
+          class="relative canvas-container scanlines rounded-xl overflow-hidden border-2 border-gray-800 bg-gray-950"
+        >
+          <canvas id="gameCanvas" width="300" height="600" class="block"></canvas>
+        </div>
+
+        <div
+          class="absolute inset-x-0 top-3 z-20 flex flex-col items-center pointer-events-none gap-3"
+        >
+          <div
+            id="eventBanner"
+            class="hidden small-arcade text-[11px] px-3 py-2 rounded-full border bg-black/70 text-white transition-opacity duration-300"
+          ></div>
+          <div
+            id="megaBonusOverlay"
+            class="hidden flex flex-col items-center text-center transition-all duration-200"
+          >
+            <div
+              class="font-arcade text-xl sm:text-2xl text-yellow-300 drop-shadow-[0_0_16px_rgba(250,204,21,0.9)]"
+            >
+              MEGA DISARM
+            </div>
+            <div
+              id="megaBonusScore"
+              class="small-arcade mt-2 text-sm sm:text-base text-orange-200 drop-shadow-[0_0_12px_rgba(251,146,60,0.85)]"
+            >
+              +0 BONUS
+            </div>
+          </div>
+        </div>
+
+        <!-- OVERLAYS -->
+        <div
+          id="startOverlay"
+          class="absolute inset-0 bg-black/80 flex flex-col items-center justify-center rounded-xl z-30"
+        >
+          <h2 class="text-2xl font-arcade text-white mb-4 text-center leading-loose">
+            INIT UCD-F<br />SYSTEM?
+          </h2>
+          <p class="text-xs sm:text-sm text-gray-400 text-center mb-5 leading-relaxed px-6">
+            [Bit-Packed SoA Mode]<br />
+            固定小数点演算とXorshiftノイズで駆動する、決定論的動態システム。
+          </p>
+          <button
+            id="btnStart"
+            class="bg-red-600 hover:bg-red-500 text-white font-arcade py-3 px-6 rounded-xl shadow-[0_0_15px_rgba(255,0,0,0.4)] transition-all"
+          >
+            CONNECT
+          </button>
+        </div>
+
+        <div
+          id="gameOverOverlay"
+          class="absolute inset-0 bg-black/80 flex flex-col items-center justify-center rounded-xl z-30 hidden"
+        >
+          <h2 class="text-3xl font-arcade text-red-500 mb-2">ZERO-LOCK</h2>
+          <p class="text-gray-300 mb-2 font-mono">
+            FINAL SCORE: <span id="finalScore" class="text-yellow-400 font-bold text-xl">0</span>
+          </p>
+          <p class="text-gray-300 mb-2 font-mono">
+            HIGH SCORE: <span id="finalHighScore" class="text-yellow-300 font-bold text-xl">0</span>
+          </p>
+          <p
+            id="gameOverReason"
+            class="text-[11px] sm:text-xs text-red-200/90 bg-red-950/40 border border-red-800 rounded-lg px-3 py-2 mb-6 max-w-[240px] text-center leading-relaxed"
+          >
+            TOP OUT
+          </p>
+          <button
+            id="btnRestart"
+            class="bg-blue-600 hover:bg-blue-500 text-white font-arcade py-3 px-6 rounded-xl shadow-[0_0_15px_rgba(0,100,255,0.4)] transition-all"
+          >
+            REBOOT
+          </button>
+          <div
+            class="mt-4 text-[9px] text-gray-400 small-arcade animate-pulse text-center leading-relaxed"
+          >
+            HOLD [E-REV] KEY TO<br />REVERSE ENTROPY
+          </div>
+        </div>
+
+        <div
+          id="pauseOverlay"
+          class="absolute inset-0 bg-black/70 flex flex-col items-center justify-center rounded-xl z-20 hidden"
+        >
+          <h2 class="text-3xl font-arcade text-cyan-300 mb-4">SUSPENDED</h2>
+          <button
+            id="btnResume"
+            class="bg-cyan-700 hover:bg-cyan-600 text-white font-arcade py-3 px-6 rounded-xl shadow-[0_0_15px_rgba(0,180,255,0.35)] transition-all"
+          >
+            RESUME
+          </button>
+        </div>
+      </div>
+
+      <!-- SETTINGS MODAL -->
+      <div
+        id="settingsModal"
+        class="fixed inset-0 bg-black/80 z-40 hidden items-center justify-center p-2 sm:p-4"
+      >
+        <div
+          class="settings-panel w-full max-w-md hud-card p-4 sm:p-5 max-h-[90vh] overflow-y-auto"
+        >
+          <div class="flex items-center justify-between mb-4 border-b border-gray-700 pb-3">
+            <h3 class="font-arcade text-base text-cyan-300">UCD-F PARAMS</h3>
+            <button
+              id="btnCloseSettings"
+              class="small-arcade text-xs bg-gray-800 px-3 py-2 rounded text-gray-300 hover:text-white border border-gray-600"
+            >
+              CLOSE
+            </button>
+          </div>
+          <div class="space-y-5 text-sm text-gray-200">
+            <label class="block">
+              <div class="mini-label mb-2 flex justify-between">
+                <span>SE VOLUME</span>
+                <span id="settingSeVolumeValue" class="text-cyan-400">75%</span>
+              </div>
+              <input id="settingSeVolume" type="range" min="0" max="100" step="1" />
+            </label>
+            <label class="block">
+              <div class="mini-label mb-2 flex justify-between">
+                <span>BGM VOLUME</span>
+                <span id="settingBgmVolumeValue" class="text-cyan-400">40%</span>
+              </div>
+              <input id="settingBgmVolume" type="range" min="0" max="100" step="1" />
+            </label>
+            <label class="flex items-center justify-between gap-4 bg-gray-900/50 p-2 rounded">
+              <div>
+                <div class="mini-label mb-1">BGM (DRONE SYNTH)</div>
+                <div class="text-[10px] text-gray-400">環境音生成のON/OFF</div>
+              </div>
+              <input
+                id="settingBgmEnabled"
+                type="checkbox"
+                class="h-5 w-5 accent-cyan-500 rounded"
+              />
+            </label>
+            <label class="block">
+              <div class="mini-label mb-2 flex justify-between">
+                <span>VIF DIFFICULTY</span>
+                <span id="settingDifficultyValue" class="text-cyan-400">NORMAL</span>
+              </div>
+              <select
+                id="settingDifficulty"
+                class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-xs font-arcade text-gray-100 outline-none focus:border-cyan-500"
+              >
+                <option value="easy">EASY</option>
+                <option value="normal">NORMAL</option>
+                <option value="hard">HARD</option>
+                <option value="chaos">CHAOS</option>
+              </select>
+            </label>
+            <label class="block">
+              <div class="mini-label mb-2 flex justify-between">
+                <span>LOCK DELAY</span>
+                <span id="settingLockDelayValue" class="text-cyan-400">450ms</span>
+              </div>
+              <input id="settingLockDelay" type="range" min="100" max="1000" step="10" />
+              <div class="text-[10px] text-gray-500 mt-1">接地してから固定されるまでの猶予時間</div>
+            </label>
+            <label class="block">
+              <div class="mini-label mb-2 flex justify-between">
+                <span>SWIPE SENSITIVITY</span>
+                <span id="settingSwipeSensitivityValue" class="text-cyan-400">24px</span>
+              </div>
+              <input id="settingSwipeSensitivity" type="range" min="10" max="100" step="1" />
+            </label>
+            <label class="flex items-center justify-between gap-4 bg-gray-900/50 p-2 rounded">
+              <div>
+                <div class="mini-label mb-1">DANGER ZONE</div>
+                <div class="text-[10px] text-gray-400">上部デッドラインの可視化</div>
+              </div>
+              <input
+                id="settingShowDangerZone"
+                type="checkbox"
+                class="h-5 w-5 accent-cyan-500 rounded"
+              />
+            </label>
+
+            <div class="pt-4 border-t border-gray-800">
+              <div class="mini-label mb-3 text-cyan-300">KEY CONFIG</div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <button
+                  data-keybind-action="left"
+                  class="keybind-btn hud-card px-3 py-2 text-left hover:bg-gray-800 transition-colors"
+                >
+                  LEFT: <span class="text-yellow-300 float-right">←</span>
+                </button>
+                <button
+                  data-keybind-action="right"
+                  class="keybind-btn hud-card px-3 py-2 text-left hover:bg-gray-800 transition-colors"
+                >
+                  RIGHT: <span class="text-yellow-300 float-right">→</span>
+                </button>
+                <button
+                  data-keybind-action="down"
+                  class="keybind-btn hud-card px-3 py-2 text-left hover:bg-gray-800 transition-colors"
+                >
+                  DOWN: <span class="text-yellow-300 float-right">↓</span>
+                </button>
+                <button
+                  data-keybind-action="rotate"
+                  class="keybind-btn hud-card px-3 py-2 text-left hover:bg-gray-800 transition-colors"
+                >
+                  ROTATE: <span class="text-yellow-300 float-right">↑</span>
+                </button>
+                <button
+                  data-keybind-action="drop"
+                  class="keybind-btn hud-card px-3 py-2 text-left hover:bg-gray-800 transition-colors"
+                >
+                  DROP: <span class="text-yellow-300 float-right">SPACE</span>
+                </button>
+                <button
+                  data-keybind-action="hold"
+                  class="keybind-btn hud-card px-3 py-2 text-left hover:bg-gray-800 transition-colors"
+                >
+                  HOLD: <span class="text-yellow-300 float-right">SHIFT</span>
+                </button>
+                <button
+                  data-keybind-action="rewind"
+                  class="keybind-btn hud-card px-3 py-2 text-left hover:bg-gray-800 transition-colors border-purple-800"
+                >
+                  E-REV: <span class="text-purple-300 float-right">Z</span>
+                </button>
+                <button
+                  data-keybind-action="pause"
+                  class="keybind-btn hud-card px-3 py-2 text-left hover:bg-gray-800 transition-colors"
+                >
+                  PAUSE: <span class="text-yellow-300 float-right">P</span>
+                </button>
+              </div>
+              <div class="mt-3 flex justify-between items-center gap-3 bg-gray-900/50 p-2 rounded">
+                <div id="keybindHint" class="text-[10px] text-gray-400">
+                  変更したいボタンをクリックしてキー入力
+                </div>
+                <button
+                  id="btnResetKeybinds"
+                  class="small-arcade text-[10px] bg-red-950/50 border border-red-900 px-2 py-1 rounded text-red-300 hover:text-red-100 hover:bg-red-900/80"
+                >
+                  RESET
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MOBILE CONTROLS -->
+      <div class="w-full max-w-[540px] grid grid-cols-5 gap-2 md:hidden opacity-80">
+        <button
+          id="btnHold"
+          class="bg-blue-900 border border-blue-700 p-2 rounded-xl text-[10px] font-arcade active:bg-blue-800 transition-colors flex items-center justify-center"
+        >
+          HOLD
+        </button>
+        <button
+          id="btnLeft"
+          class="bg-gray-800 border border-gray-700 p-2 rounded-xl text-xl active:bg-gray-700 transition-colors flex items-center justify-center"
+        >
+          ⬅️
+        </button>
+        <button
+          id="btnRight"
+          class="bg-gray-800 border border-gray-700 p-2 rounded-xl text-xl active:bg-gray-700 transition-colors flex items-center justify-center"
+        >
+          ➡️
+        </button>
+        <button
+          id="btnRotate"
+          class="bg-gray-800 border border-gray-700 p-2 rounded-xl text-xl active:bg-gray-700 transition-colors flex items-center justify-center"
+        >
+          🔄
+        </button>
+        <button
+          id="btnRewind"
+          class="bg-purple-900 border border-purple-700 p-2 rounded-xl text-[10px] font-arcade active:bg-purple-800 transition-colors flex items-center justify-center text-purple-200"
+        >
+          E-REV
+        </button>
+
+        <button
+          id="btnDown"
+          class="bg-gray-800 border border-gray-700 p-3 rounded-xl text-2xl active:bg-gray-700 col-span-2 transition-colors flex items-center justify-center"
+        >
+          ⬇️
+        </button>
+        <button
+          id="btnDrop"
+          class="bg-red-900 border border-red-700 p-3 rounded-xl text-xl font-arcade col-span-3 active:bg-red-800 transition-colors flex items-center justify-center tracking-widest"
+        >
+          DROP
+        </button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
