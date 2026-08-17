@@ -112,10 +112,10 @@ effects and UI — which is what makes the whole simulation unit-testable.
 
 Two GitHub Actions workflows:
 
-- **`ci.yml`** — on every push and pull request: format check, lint, typecheck, tests with coverage, and a production build. Runs against Node 20 and 22.
+- **`ci.yml`** — on every push and pull request: format check, lint, typecheck, tests with coverage, and a production build. Runs against Node 22 and 24.
 - **`deploy.yml`** — on push to `main`: re-verifies, builds with the Pages base path, and publishes to **GitHub Pages**.
 
-To enable deployment, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**.
+The deploy workflow enables Pages itself on its first run (`configure-pages` with `enablement: true`). If your organisation restricts that, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions** manually instead.
 
 **INITIATE UCD-F SYSTEM?**
 [ CONNECT ]

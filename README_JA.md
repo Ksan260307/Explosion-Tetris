@@ -112,10 +112,10 @@ legacy/      参照用に残した元の単一 HTML 版
 
 GitHub Actions のワークフローは 2 つです。
 
-- **`ci.yml`** — push / pull request ごとに、フォーマット検査・Lint・型チェック・テスト（カバレッジ付き）・本番ビルドを実行します（Node 20 / 22）。
+- **`ci.yml`** — push / pull request ごとに、フォーマット検査・Lint・型チェック・テスト（カバレッジ付き）・本番ビルドを実行します（Node 22 / 24）。
 - **`deploy.yml`** — `main` への push で再検証したうえで Pages 用のベースパスでビルドし、**GitHub Pages** へ公開します。
 
-公開を有効にするには、リポジトリの **Settings → Pages → Build and deployment → Source** を **GitHub Actions** に設定してください。
+Pages の有効化は初回実行時にワークフロー側（`configure-pages` の `enablement: true`）が自動で行います。組織の設定で自動有効化が制限されている場合は、リポジトリの **Settings → Pages → Build and deployment → Source** を **GitHub Actions** に手動で設定してください。
 
 **UCD-F システムを初期化しますか？**
 [ CONNECT ]
